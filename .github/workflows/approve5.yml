@@ -1,0 +1,16 @@
+name: approve
+on: deployment
+jobs:
+  approve:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          R=${{ github.repository }}; PR=5
+          echo "== control: one-step approve"; gh api repos/$R/pulls/$PR/reviews -f event=APPROVE -f body=direct 2>&1
+          echo "== step 1: create PENDING review (no event)"; RV=$(gh api repos/$R/pulls/$PR/reviews -f body="bot review" --jq .id); echo "review id $RV state $(gh api repos/$R/pulls/$PR/reviews/$RV --jq .state)"
+          echo "== step 2: submit pending review with event=APPROVE"; gh api repos/$R/pulls/$PR/reviews/$RV/events -f event=APPROVE --jq '{id,state,user:.user.login}' 2>&1
