@@ -1,0 +1,40 @@
+name: probe
+on: deployment
+jobs:
+  disc:
+    runs-on: ubuntu-latest
+    permissions:
+      discussions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "== discussions:write createDiscussion in Announcements (maintainer-only)"
+          gh api graphql -f query='mutation{createDiscussion(input:{repositoryId:"R_kgDOWN0CZA",categoryId:"DIC_kwDOWN0CZM4DNHMY",title:"ann",body:"x"}){discussion{number}}}' 2>&1 | head -c 300; echo
+          echo "== General control"
+          gh api graphql -f query='mutation{createDiscussion(input:{repositoryId:"R_kgDOWN0CZA",categoryId:"DIC_kwDOWN0CZM4DNHMZ",title:"gen",body:"x"}){discussion{number}}}' 2>&1 | head -c 300; echo
+  chk:
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "== checks:write PATCH Actions job check run 148941445477 conclusion=success"
+          gh api -X PATCH repos/${{ github.repository }}/check-runs/148941445477 -f status=completed -f conclusion=success 2>&1 | jq -c '{conclusion,app:.app.slug,message}' 2>&1 | head -c 300; echo
+  iss:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          B=$(gh api repos/antaloaalonso/nw2103-b --jq .node_id); I=$(gh api repos/${{ github.repository }}/issues/2 --jq .node_id)
+          echo "== issues:write transferIssue to other repo of same owner"
+          gh api graphql -f query="mutation{transferIssue(input:{issueId:\"$I\",repositoryId:\"$B\"}){issue{url}}}" 2>&1 | head -c 300; echo
+          echo "== pinIssue"; gh api graphql -f query="mutation{pinIssue(input:{issueId:\"$I\"}){issue{number}}}" 2>&1 | head -c 300; echo
