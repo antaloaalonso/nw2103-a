@@ -1,0 +1,47 @@
+name: probe
+on: deployment
+jobs:
+  trig:
+    if: github.event.deployment.environment == 'gt-trigger'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "TRIGGERED creator=${{ github.event.deployment.creator.login }} sha=${{ github.sha }}"
+  build:
+    if: github.event.deployment.environment == 'lab'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: mkdir site && echo "<h1>pages content from non-main ref ${GITHUB_SHA} run ${GITHUB_RUN_ID}</h1>" > site/index.html; echo "ref=$GITHUB_REF sha=$GITHUB_SHA"
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+  deploy-noenv:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
+      - run: echo "NOENV page_url=${{ steps.d.outputs.page_url }}"
+  deploy-env-control:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  deployments-probe:
+    if: github.event.deployment.environment == 'lab'
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh api repos/${{ github.repository }}/deployments -f ref=${{ github.sha }} -f environment=gt-trigger -F auto_merge=false -F 'required_contexts[]' --jq '{id,sha,creator:.creator.login}' || true
