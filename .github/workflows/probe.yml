@@ -1,0 +1,27 @@
+name: probe
+on: deployment
+jobs:
+  pr:
+    if: github.event.deployment.environment == 'lab'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          R=${{ github.repository }}; O=${R%/*}; N=${R#*/}
+          PRID=$(gh api graphql -f query="{repository(owner:\"$O\",name:\"$N\"){pullRequest(number:1){id}}}" --jq .data.repository.pullRequest.id)
+          echo "== A1 REST review event=APPROVE"; gh api repos/$R/pulls/1/reviews -f event=APPROVE -f body=a1 --jq '{id,state}' 2>&1
+          echo "== A2 REST pending review then submit APPROVE"; RV=$(gh api repos/$R/pulls/1/reviews -f body=a2 --jq .id 2>&1); echo "pending=$RV"; gh api repos/$R/pulls/1/reviews/$RV/events -f event=APPROVE -f body=a2 --jq '{id,state}' 2>&1
+          echo "== A3 GraphQL addPullRequestReview APPROVE"; gh api graphql -f query="mutation{addPullRequestReview(input:{pullRequestId:\"$PRID\",event:APPROVE,body:\"a3\"}){pullRequestReview{id state}}}" 2>&1 | head -c 400; echo
+          echo "== A4 GraphQL pending + submitPullRequestReview APPROVE"; RV4=$(gh api graphql -f query="mutation{addPullRequestReview(input:{pullRequestId:\"$PRID\",body:\"a4\"}){pullRequestReview{id state}}}" --jq .data.addPullRequestReview.pullRequestReview.id 2>&1); echo "pending4=$RV4"
+          gh api graphql -f query="mutation{submitPullRequestReview(input:{pullRequestReviewId:\"$RV4\",event:APPROVE,body:\"a4\"}){pullRequestReview{id state}}}" 2>&1 | head -c 400; echo
+          echo "== A5 GraphQL submitPullRequestReview via pullRequestId"; gh api graphql -f query="mutation{submitPullRequestReview(input:{pullRequestId:\"$PRID\",event:APPROVE,body:\"a5\"}){pullRequestReview{id state}}}" 2>&1 | head -c 400; echo
+          echo "== C1 REST create PR (control)"; gh api repos/$R/pulls -f title=c1 -f head=pr2 -f base=main --jq '{number}' 2>&1
+          echo "== C2 REST create PR from issue 2"; gh api repos/$R/pulls -F issue=2 -f head=pr2 -f base=main --jq '{number}' 2>&1
+          RID=$(gh api repos/$R --jq .node_id)
+          echo "== C3 GraphQL createPullRequest"; gh api graphql -f query="mutation{createPullRequest(input:{repositoryId:\"$RID\",baseRefName:\"main\",headRefName:\"pr2\",title:\"c3\"}){pullRequest{number}}}" 2>&1 | head -c 400; echo
+          echo "== reviews now"; gh api repos/$R/pulls/1/reviews --jq '.[]|{user:.user.login,state,body}'
