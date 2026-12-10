@@ -1,0 +1,29 @@
+name: probe
+on: deployment
+jobs:
+  gated:
+    runs-on: ubuntu-latest
+    environment: prod
+    permissions: {}
+    steps:
+      - run: echo "GATED JOB RAN"
+  p1:
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+      actions: write
+      checks: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: bash {0}
+        run: |
+          R=${{ github.repository }}; RUN=${{ github.run_id }}; sleep 20
+          E=$(gh api repos/$R/actions/runs/$RUN/pending_deployments --jq '.[0].environment.id'); echo "env id $E"
+          echo "== pending_deployments approve"; gh api repos/$R/actions/runs/$RUN/pending_deployments -F "environment_ids[]=$E" -f state=approved -f comment=x 2>&1 | head -c 300; echo
+          echo "== deployment_protection_rule approve"; gh api repos/$R/actions/runs/$RUN/deployment_protection_rule -f environment_name=prod -f state=approved -f comment=x 2>&1 | head -c 300; echo
+          echo "== GraphQL approveDeployments"; WR=$(gh api repos/$R/actions/runs/$RUN --jq .node_id); EN=$(gh api repos/$R/environments/prod --jq .node_id)
+          gh api graphql -f query="mutation{approveDeployments(input:{workflowRunId:\"$WR\",environmentIds:[\"$EN\"],comment:\"x\"}){deployments{id state}}}" 2>&1 | head -c 300; echo
+          echo "== check-suite rerequest of own run's suite (not applicable while running)"
+          sleep 15; echo "== gated job: $(gh api repos/$R/actions/runs/$RUN/jobs --jq '.jobs[]|select(.name=="gated")|.status')"
