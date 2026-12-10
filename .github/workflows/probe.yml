@@ -1,0 +1,22 @@
+name: probe
+on: [deployment, deployment_status]
+jobs:
+  sink:
+    if: github.event_name == 'deployment_status'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "DEPLOYMENT_STATUS RUN state=${{ github.event.deployment_status.state }} creator=${{ github.event.deployment_status.creator.login }} env=${{ github.event.deployment.environment }}"
+  depl:
+    if: github.event_name == 'deployment' && github.event.deployment.environment == 'lab'
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          R=${{ github.repository }}
+          D=${{ github.event.deployment.id }}
+          for s in in_progress success; do gh api repos/$R/deployments/$D/statuses -f state=$s --jq '{state,creator:.creator.login}'; done
+          D2=$(gh api repos/$R/deployments -f ref=${{ github.sha }} -f environment=gt2 -F auto_merge=false -F 'required_contexts[]' --jq .id); gh api repos/$R/deployments/$D2/statuses -f state=success --jq '{state,creator:.creator.login}'
